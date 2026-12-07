@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="refresh" content="30">
+    <title>Синхронизация остатков WB (FBS)</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f7fa; color: #1f2937; margin: 0; padding: 24px; }
+        .container { max-width: 1100px; margin: 0 auto; }
+        .card { background: #fff; border-radius: 10px; padding: 20px 24px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        h1 { margin: 0 0 8px; font-size: 22px; }
+        h2 { margin: 0 0 14px; font-size: 17px; }
+        .meta { color: #6b7280; font-size: 13px; margin-bottom: 16px; }
+        .actions { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+        button { border: none; border-radius: 6px; padding: 10px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
+        .btn-primary { background: #7c3aed; color: #fff; }
+        .btn-primary:hover { background: #6d28d9; }
+        .btn-danger { background: #dc2626; color: #fff; }
+        .btn-danger:hover { background: #b91c1c; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 16px; }
+        .stat { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; }
+        .stat-label { font-size: 12px; color: #6b7280; margin-bottom: 4px; }
+        .stat-value { font-size: 20px; font-weight: 700; }
+        .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+        .SUCCESS { background: #dcfce7; color: #166534; }
+        .PARTIAL_SUCCESS { background: #fef3c7; color: #92400e; }
+        .PENDING_ZERO_CONFIRMATION { background: #fee2e2; color: #991b1b; }
+        .FAILED, .ERROR { background: #fee2e2; color: #991b1b; }
+        .RUNNING { background: #dbeafe; color: #1e40af; }
+        .alert { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; padding: 14px 16px; border-radius: 8px; margin-bottom: 16px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e5e7eb; }
+        th { background: #f9fafb; color: #4b5563; font-weight: 600; }
+        code { background: #f3f4f6; padding: 2px 5px; border-radius: 4px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="card">
+        <h1>Синхронизация остатков Wildberries (FBS)</h1>
+        <div class="meta">
+            Склад: <strong>{{ settings.wb_warehouse_name }}</strong> |
+            Файл: <code>{{ settings.stocks_csv_path }}</code> |
+            Интервал: <strong>{{ settings.sync_interval_seconds }} сек</strong> (автообновление страницы каждые 30 сек)
+        </div>
+
+        <div class="actions">
+            <form method="post" action="/run-now">
+                <button type="submit" class="btn-primary">Запустить синхронизацию сейчас</button>
+            </form>
+            {% if latest_run and latest_run.status == 'PENDING_ZERO_CONFIRMATION' %}
+            <form method="post" action="/confirm-zero">
+                <button type="submit" class="btn-danger">Подтвердить обнуление всех остатков на WB</button>
+            </form>
+            {% endif %}
+        </div>
+
+        {% if latest_run %}
+            {% if latest_run.status == 'PENDING_ZERO_CONFIRMATION' %}
+            <div class="alert">
+                <strong>Требуется подтверждение!</strong> {{ latest_run.message }}
+            </div>
+            {% endif %}
+
+            <div class="grid">
+                <div class="stat">
+                    <div class="stat-label">Статус последнего прохода</div>
+                    <div class="stat-value"><span class="badge {{ latest_run.status }}">{{ latest_run.status }}</span></div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">Время запуска (UTC)</div>
+                    <div class="stat-value" style="font-size: 14px;">{{ latest_run.started_at }}</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">Обновлено товаров</div>
+                    <div class="stat-value" style="color: #166534;">{{ latest_run.updated_count }}</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">Не прошло / пропущено</div>
+                    <div class="stat-value" style="color: #dc2626;">{{ latest_run.failed_count }}</div>
+                </div>
+            </div>
+            <div class="meta">Итог: {{ latest_run.message }}</div>
+        {% else %}
+            <p>Проходов синхронизации ещё не было.</p>
+        {% endif %}
+    </div>
+
+    {% if latest_run and latest_run.errors %}
+    <div class="card">
+        <h2>Непрошедшие и пропущенные позиции последнего прохода ({{ latest_run.errors|length }})</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Строка CSV</th>
+                    <th>Баркод</th>
+                    <th>Значение</th>
+                    <th>Причина</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for err in latest_run.errors %}
+                <tr>
+                    <td>{{ err.row }}</td>
+                    <td><code>{{ err.barcode }}</code></td>
+                    <td><code>{{ err.raw_value }}</code></td>
+                    <td>{{ err.reason }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
+    <div class="card">
+        <h2>История последних проходов</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Запуск (UTC)</th>
+                    <th>Режим</th>
+                    <th>Статус</th>
+                    <th>Обновлено</th>
+                    <th>Ошибок</th>
+                    <th>Комментарий</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for run in recent_runs %}
+                <tr>
+                    <td>#{{ run.id }}</td>
+                    <td>{{ run.started_at }}</td>
+                    <td>{{ run.mode }}</td>
+                    <td><span class="badge {{ run.status }}">{{ run.status }}</span></td>
+                    <td>{{ run.updated_count }}</td>
+                    <td>{{ run.failed_count }}</td>
+                    <td>{{ run.message }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+</body>
+</html>
